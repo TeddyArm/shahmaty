@@ -173,6 +173,12 @@ h1{margin:0 0 10px;font:400 34px/1.02 var(--display);text-wrap:balance}
 .crib li .mini{width:40px;height:40px}
 .crib li p{margin:0;font-size:14px;line-height:1.35}
 .crib-note{margin:0;padding:8px 12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink-2)}
+.crib-foot{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--line);font-size:14px;line-height:1.3}
+.crib-foot span:first-child{flex:1}
+.switch{flex:none;position:relative;width:52px;height:32px;padding:0;border:1.5px solid var(--ink-2);border-radius:16px;background:transparent;cursor:pointer}
+.switch i{position:absolute;top:4px;left:4px;width:21px;height:21px;border-radius:50%;background:var(--ink-2);transition:transform .15s}
+.switch[aria-checked="true"]{background:var(--good);border-color:var(--good)}
+.switch[aria-checked="true"] i{transform:translateX(20px);background:#fff}
 .mat{margin:12px 0 0;font-size:14px;color:var(--ink-2)}
 .sheet{margin-top:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);font-variant-numeric:tabular-nums}
 .sheet header,.sheet li{display:grid;grid-template-columns:40px 1fr 1fr;gap:8px;padding:6px 12px}
@@ -963,17 +969,28 @@ if (typeof module !== 'undefined') module.exports = Chess;
       '<div class="seg" role="group" aria-label="Соперник">' +
       '<button type="button" id="opp-easy" data-opp="easy">Лёгкий бот</button><button type="button" id="opp-mid" data-opp="mid">Бот посильнее</button><button type="button" id="opp-human" data-opp="human">Вдвоём</button></div>' +
       '<div class="ctl-row"><button type="button" class="btn" id="g-hint">Подсказка</button><button type="button" class="btn" id="g-undo">Вернуть ход</button><button type="button" class="btn" id="g-new">Новая партия</button></div>' +
-      '<section class="crib" id="g-crib" aria-label="Как ходят фигуры"><header><span>Как ходят фигуры</span><button type="button" class="linkbtn" id="g-tips"></button></header>' +
-      '<ul id="g-crib-list">' + ['P', 'N', 'B', 'R', 'Q', 'K'].map(t => '<li>' + pieceSvg(t) + mini(t) + '<p><b>' + cap(NOM[t]) + '</b> ' + TIPS[t] + '</p></li>').join('') + '</ul>' +
-      '<p class="crib-note" id="g-crib-note">Нажмите на любую фигуру на доске, и подсказка появится под доской. Точка: сюда можно пойти. Красное кольцо: можно съесть. Стрелки на схеме: на любое число клеток.</p></section>' +
+      '<section class="crib" id="g-crib" aria-label="Как ходят фигуры"><header><span>Как ходят фигуры</span><button type="button" class="linkbtn" id="g-crib-toggle" aria-controls="g-crib-body"></button></header>' +
+      '<div id="g-crib-body"><ul>' + ['P', 'N', 'B', 'R', 'Q', 'K'].map(t => '<li>' + pieceSvg(t) + mini(t) + '<p><b>' + cap(NOM[t]) + '</b> ' + TIPS[t] + '</p></li>').join('') + '</ul>' +
+      '<p class="crib-note">Точка на доске: сюда можно пойти. Красное кольцо: можно съесть. Стрелки на схеме: на любое число клеток.</p></div>' +
+      '<div class="crib-foot"><span id="g-tap-label">Подсказка под доской при нажатии на фигуру</span><span class="muted" id="g-tap-state"></span><button type="button" class="switch" id="g-tap" role="switch" aria-labelledby="g-tap-label"><i></i></button></div></section>' +
       '<p class="mat" id="g-mat"></p>' +
       '<section class="sheet" aria-label="Запись партии"><header><span>№</span><span>Белые</span><span>Чёрные</span></header><ol id="g-moves"></ol>' +
       '<p class="sheet-note">Кр король, Ф ферзь, Л ладья, С слон, К конь. Двоеточие означает взятие, плюс означает шах.</p></section>';
     const q = id => x.extra.querySelector(id);
     const bHint = q('#g-hint'), bUndo = q('#g-undo'), bNew = q('#g-new'), elMat = q('#g-mat'), elMoves = q('#g-moves');
-    const bTips = q('#g-tips'), elCribList = q('#g-crib-list'), elCribNote = q('#g-crib-note');
-    const tipsOn = () => store.tips !== false;
-    function drawTips() { bTips.textContent = tipsOn() ? 'Скрыть подсказки' : 'Показать подсказки'; elCribList.hidden = !tipsOn(); elCribNote.hidden = !tipsOn(); }
+    const bCrib = q('#g-crib-toggle'), elCribBody = q('#g-crib-body'), bTap = q('#g-tap'), elTapState = q('#g-tap-state');
+    /* Two separate choices: the crib sheet can be folded away, and the hint under the board has its own switch.
+       An earlier version had one switch for both (store.tips); folding the list then must not silence the hints. */
+    if (typeof store.cribOpen !== 'boolean') store.cribOpen = store.tips !== false;
+    if (typeof store.tapTips !== 'boolean') store.tapTips = true;
+    const tipsOn = () => store.tapTips !== false;
+    function drawTips() {
+      bCrib.textContent = store.cribOpen ? 'Свернуть' : 'Развернуть';
+      bCrib.setAttribute('aria-expanded', String(!!store.cribOpen));
+      elCribBody.hidden = !store.cribOpen;
+      bTap.setAttribute('aria-checked', String(tipsOn()));
+      elTapState.textContent = tipsOn() ? 'вкл' : 'выкл';
+    }
     function tipFor(sq, ms) {
       const p = s.board[sq], t = p.toUpperCase(), black = p >= 'a', own = C.colorOf(p) === s.turn && myTurn();
       const who = own && opp !== 'human' ? cap(NOM[t]) : (black ? (FEM[t] ? 'Чёрная ' : 'Чёрный ') : (FEM[t] ? 'Белая ' : 'Белый ')) + NOM[t];
@@ -1086,7 +1103,8 @@ if (typeof module !== 'undefined') module.exports = Chess;
       ui.clear(); persist(); refresh();
     }
     bUndo.addEventListener('click', undo);
-    bTips.addEventListener('click', () => { store.tips = !tipsOn(); save(); drawTips(); say(); });
+    bCrib.addEventListener('click', () => { store.cribOpen = !store.cribOpen; save(); drawTips(); });
+    bTap.addEventListener('click', () => { store.tapTips = !tipsOn(); save(); drawTips(); ui.clear(); ui.draw(); say(); });
     drawTips();
     bNew.addEventListener('click', () => {
       if (hist.length && !outcome() && Date.now() - armed > 3500) {
