@@ -144,6 +144,13 @@ h1{margin:0 0 10px;font:400 34px/1.02 var(--display);text-wrap:balance}
 .task.ok{border-left-color:var(--good)} .task.warn{border-left-color:var(--flag)}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
 .muted{color:var(--ink-2);font-size:13px;white-space:nowrap}
+.tiprow{display:flex;gap:10px;align-items:flex-start}
+.mini{flex:none;width:46px;height:46px}
+.mini .c{fill:none;stroke:var(--line);stroke-width:1}
+.mini .on{fill:var(--sq-d);stroke:none} .mini .soft{opacity:.45}
+.mini .me{fill:var(--ink);stroke:none}
+.mini .cap{fill:none;stroke:var(--flag);stroke-width:1.8}
+.mini .ar{fill:var(--sq-d)}
 </style>
   <div class="task" id="task" aria-live="polite"><p>Найдите клетку <b>e4</b>. Нажмите на неё.</p></div>
 
@@ -157,6 +164,15 @@ h1{margin:0 0 10px;font:400 34px/1.02 var(--display);text-wrap:balance}
 .seg button:focus-visible{outline-offset:-4px}
 .ctl-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
 .ctl-row .btn{padding:8px 6px;font-size:14px}
+.crib{margin-top:12px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+.crib header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 4px 4px 12px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.crib header .linkbtn{font-size:13px;letter-spacing:0;text-transform:none;min-height:36px}
+.crib ul{list-style:none;margin:0;padding:0}
+.crib li{display:flex;align-items:center;gap:8px;padding:7px 12px;border-top:1px solid var(--line)}
+.crib li .pc{flex:none;width:34px;height:34px}
+.crib li .mini{width:40px;height:40px}
+.crib li p{margin:0;font-size:14px;line-height:1.35}
+.crib-note{margin:0;padding:8px 12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink-2)}
 .mat{margin:12px 0 0;font-size:14px;color:var(--ink-2)}
 .sheet{margin-top:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);font-variant-numeric:tabular-nums}
 .sheet header,.sheet li{display:grid;grid-template-columns:40px 1fr 1fr;gap:8px;padding:6px 12px}
@@ -496,7 +512,7 @@ if (typeof module !== 'undefined') module.exports = Chess;
 
   /* ---------- saved progress (this browser only) ---------- */
   const KEY = 'shahmaty-s-nulya-v1';
-  let store = { done: {}, game: null, opp: 'easy', last: null };
+  let store = { done: {}, game: null, opp: 'easy', last: null, tips: true };
   function load() { try { const v = JSON.parse(localStorage.getItem(KEY)); if (v && typeof v === 'object') Object.assign(store, v); } catch (e) { /* storage may be unavailable */ } if (!store.done || typeof store.done !== 'object') store.done = {}; }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { /* ignore */ } }
 
@@ -554,6 +570,36 @@ if (typeof module !== 'undefined') module.exports = Chess;
     return { draw, onTap(fn) { tap = fn; } };
   }
 
+  /* How each piece moves, in a few words. Used for tap hints and the crib sheet in the game. */
+  const TIPS = {
+    P: 'ходит вперёд на 1 клетку, с начальной клетки можно на 2. Бьёт на 1 клетку вперёд по диагонали.',
+    N: 'ходит буквой «Г»: 2 клетки прямо и 1 вбок. Перепрыгивает через фигуры.',
+    B: 'ходит по диагонали на любое число клеток.',
+    R: 'ходит по прямой: вперёд, назад и вбок, на любое число клеток.',
+    Q: 'ходит по прямой и по диагонали на любое число клеток.',
+    K: 'ходит в любую сторону на 1 клетку. Вставать под удар нельзя.'
+  };
+  /* A 5x5 sketch: dark square is the piece, green squares are where it goes, arrows mean "any distance", red rings are pawn captures. */
+  function mini(t, down) {
+    const on = [], soft = [], cap = [], arrows = [];
+    let me = [2, 2];
+    const ORT = [[-1, 0], [1, 0], [0, -1], [0, 1]], DIA = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+    if (t === 'P') { me = [3, 2]; on.push([2, 2]); soft.push([1, 2]); cap.push([2, 1], [2, 3]); }
+    else if (t === 'N') [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]].forEach(o => on.push([2 + o[0], 2 + o[1]]));
+    else if (t === 'K') ORT.concat(DIA).forEach(o => on.push([2 + o[0], 2 + o[1]]));
+    else (t === 'R' ? ORT : t === 'B' ? DIA : ORT.concat(DIA)).forEach(d => { on.push([2 + d[0], 2 + d[1]], [2 + 2 * d[0], 2 + 2 * d[1]]); arrows.push(d); });
+    const at = rc => (down ? [4 - rc[0], rc[1]] : rc);
+    const cell = (rc, cls) => { const p = at(rc); return '<rect class="' + cls + '" x="' + (p[1] * 10 + 0.5) + '" y="' + (p[0] * 10 + 0.5) + '" width="9" height="9" rx="1.5"/>'; };
+    let h = '<svg class="mini" viewBox="-5 -5 60 60" aria-hidden="true" focusable="false">';
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) h += cell([r, c], 'c');
+    on.forEach(rc => { h += cell(rc, 'on'); });
+    soft.forEach(rc => { h += cell(rc, 'on soft'); });
+    cap.forEach(rc => { const p = at(rc); h += '<circle class="cap" cx="' + (p[1] * 10 + 5) + '" cy="' + (p[0] * 10 + 5) + '" r="3.2"/>'; });
+    h += cell(me, 'me');
+    arrows.forEach(d => { h += '<path class="ar" d="M3 0-2-3-2 3z" transform="translate(' + (25 + d[1] * 27.5) + ' ' + (25 + d[0] * 27.5) + ') rotate(' + Math.round(Math.atan2(d[0], d[1]) * 180 / Math.PI) + ')"/>'; });
+    return h + '</svg>';
+  }
+
   function askPromo(stage, color) {
     return new Promise(res => {
       const box = document.createElement('div');
@@ -603,11 +649,14 @@ if (typeof module !== 'undefined') module.exports = Chess;
       if (p && C.colorOf(p) === s.turn && sel !== sq) {
         sel = sq;
         draw();
-        if (!movesFrom(sq).length && api.onNoMoves) api.onNoMoves(sq);
+        const ms = movesFrom(sq);
+        if (!ms.length && api.onNoMoves) api.onNoMoves(sq);
+        else if (ms.length && api.onSelect) api.onSelect(sq, ms);
         return;
       }
       sel = null;
       draw();
+      if (api.onPeek) api.onPeek(p ? sq : null);
     });
     return { draw, clear() { sel = null; }, select(sq) { sel = sq; } };
   }
@@ -886,7 +935,7 @@ if (typeof module !== 'undefined') module.exports = Chess;
     },
     {
       id: 'igra', title: 'Партия',
-      text: '<p>Вы играете белыми и ходите первыми. Нажмите на свою фигуру: точки покажут, куда она может пойти.</p>',
+      text: '',
       mount: mountGame
     }
   ];
@@ -914,11 +963,33 @@ if (typeof module !== 'undefined') module.exports = Chess;
       '<div class="seg" role="group" aria-label="Соперник">' +
       '<button type="button" id="opp-easy" data-opp="easy">Лёгкий бот</button><button type="button" id="opp-mid" data-opp="mid">Бот посильнее</button><button type="button" id="opp-human" data-opp="human">Вдвоём</button></div>' +
       '<div class="ctl-row"><button type="button" class="btn" id="g-hint">Подсказка</button><button type="button" class="btn" id="g-undo">Вернуть ход</button><button type="button" class="btn" id="g-new">Новая партия</button></div>' +
+      '<section class="crib" id="g-crib" aria-label="Как ходят фигуры"><header><span>Как ходят фигуры</span><button type="button" class="linkbtn" id="g-tips"></button></header>' +
+      '<ul id="g-crib-list">' + ['P', 'N', 'B', 'R', 'Q', 'K'].map(t => '<li>' + pieceSvg(t) + mini(t) + '<p><b>' + cap(NOM[t]) + '</b> ' + TIPS[t] + '</p></li>').join('') + '</ul>' +
+      '<p class="crib-note" id="g-crib-note">Нажмите на любую фигуру на доске, и подсказка появится под доской. Точка: сюда можно пойти. Красное кольцо: можно съесть. Стрелки на схеме: на любое число клеток.</p></section>' +
       '<p class="mat" id="g-mat"></p>' +
       '<section class="sheet" aria-label="Запись партии"><header><span>№</span><span>Белые</span><span>Чёрные</span></header><ol id="g-moves"></ol>' +
       '<p class="sheet-note">Кр король, Ф ферзь, Л ладья, С слон, К конь. Двоеточие означает взятие, плюс означает шах.</p></section>';
     const q = id => x.extra.querySelector(id);
     const bHint = q('#g-hint'), bUndo = q('#g-undo'), bNew = q('#g-new'), elMat = q('#g-mat'), elMoves = q('#g-moves');
+    const bTips = q('#g-tips'), elCribList = q('#g-crib-list'), elCribNote = q('#g-crib-note');
+    const tipsOn = () => store.tips !== false;
+    function drawTips() { bTips.textContent = tipsOn() ? 'Скрыть подсказки' : 'Показать подсказки'; elCribList.hidden = !tipsOn(); elCribNote.hidden = !tipsOn(); }
+    function tipFor(sq, ms) {
+      const p = s.board[sq], t = p.toUpperCase(), black = p >= 'a', own = C.colorOf(p) === s.turn && myTurn();
+      const who = own && opp !== 'human' ? cap(NOM[t]) : (black ? (FEM[t] ? 'Чёрная ' : 'Чёрный ') : (FEM[t] ? 'Белая ' : 'Белый ')) + NOM[t];
+      let extra = '';
+      if (t === 'P' && black) extra += ' Чёрные пешки идут вниз по доске.';
+      if (ms) {
+        const castles = ms.filter(m => m.flag === 'castleK' || m.flag === 'castleQ').map(m => C.name(m.to));
+        const ep = ms.find(m => m.flag === 'ep');
+        if (castles.length) extra += ' Сейчас доступна рокировка: нажмите ' + castles.join(' или ') + '.';
+        if (ep) extra += ' Сейчас можно взять на проходе: клетка ' + C.name(ep.to) + '.';
+        if (ms.some(m => m.promo)) extra += ' Следующий шаг превратит её в ферзя или другую фигуру.';
+        if (ms.some(m => m.captured && m.flag !== 'ep')) extra += ' Красное кольцо на доске: эту фигуру можно съесть.';
+        if (!ms.length) extra += C.inCheck(s) ? ' Сейчас шах, и эта фигура короля не спасает. Выберите другую.' : ' Сейчас ходов у неё нет: путь закрыт. Выберите другую.';
+      }
+      return { text: '<b>' + who + '</b> ' + TIPS[t] + extra, figure: mini(t, black) };
+    }
 
     function push(m) { const san = C.san(s, m); s = C.make(s, m); hist.push({ m, san, s }); }
     function persist() { store.game = { moves: hist.map(h => [h.m.from, h.m.to, h.m.promo || null]) }; store.opp = opp; save(); }
@@ -983,7 +1054,12 @@ if (typeof module !== 'undefined') module.exports = Chess;
       canMove: () => !busy && !outcome() && myTurn(),
       decor: () => { const L = hist.length ? hist[hist.length - 1].m : null; return { last: L ? [L.from, L.to] : null, hint }; },
       onMove(m) { hint = null; note = ''; push(m); persist(); refresh({ from: m.from, to: m.to }); reply(); },
-      onNoMoves() { x.task(C.inCheck(s) ? 'Сейчас шах, и эта фигура короля не спасает. Выберите другую.' : 'У этой фигуры сейчас нет ходов. Выберите другую.', 'warn'); }
+      onSelect(sq, ms) { if (tipsOn()) { const t = tipFor(sq, ms); x.task(t.text, '', null, t.figure); } },
+      onPeek(sq) { if (sq != null && tipsOn()) { const t = tipFor(sq, null); x.task(t.text, '', null, t.figure); } else say(); },
+      onNoMoves(sq) {
+        if (tipsOn()) { const t = tipFor(sq, []); x.task(t.text, 'warn', null, t.figure); }
+        else x.task(C.inCheck(s) ? 'Сейчас шах, и эта фигура короля не спасает. Выберите другую.' : 'У этой фигуры сейчас нет ходов. Выберите другую.', 'warn');
+      }
     });
     function reply() {
       if (opp === 'human' || s.turn !== 'b' || outcome()) return;
@@ -1010,6 +1086,8 @@ if (typeof module !== 'undefined') module.exports = Chess;
       ui.clear(); persist(); refresh();
     }
     bUndo.addEventListener('click', undo);
+    bTips.addEventListener('click', () => { store.tips = !tipsOn(); save(); drawTips(); say(); });
+    drawTips();
     bNew.addEventListener('click', () => {
       if (hist.length && !outcome() && Date.now() - armed > 3500) {
         armed = Date.now(); bNew.textContent = 'Точно заново?';
@@ -1041,9 +1119,9 @@ if (typeof module !== 'undefined') module.exports = Chess;
   const els = { eyebrow: $('#eyebrow'), title: $('#title'), sub: $('#subtabs'), text: $('#text'), stage: $('#stage'), task: $('#task'), extra: $('#extra'), chips: $('#chips'), count: $('#count'), prev: $('#prev'), next: $('#next') };
   let cur = null, timers = [];
 
-  function setTask(html, kind, actions) {
+  function setTask(html, kind, actions, figure) {
     els.task.className = 'task' + (kind ? ' ' + kind : '');
-    els.task.innerHTML = '<p>' + html + '</p>';
+    els.task.innerHTML = figure ? '<div class="tiprow">' + figure + '<p>' + html + '</p></div>' : '<p>' + html + '</p>';
     const list = (actions || []).filter(Boolean);
     if (!list.length) return;
     const row = document.createElement('div');
